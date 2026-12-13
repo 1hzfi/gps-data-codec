@@ -65,29 +65,38 @@ mod _gps_data_codec {
     const YEAR2010: i64 = 1262304000;
 
     #[pyfunction]
-    fn decode(input: &str) -> PyResult<Vec<(i64, f64, f64)>> {
+    fn decode<'py>(
+        py: pyo3::Python<'py>,
+        input: &str,
+    ) -> PyResult<pyo3::Bound<'py, pyo3::types::PyList>> {
+        use pyo3::types::PyList;
+
         let data = input.as_bytes();
-        let len = data.len();
-        let mut idx: usize = 0;
+        let count = data
+            .iter()
+            .filter(|&&byte| byte.wrapping_sub(63) & 0x20 == 0)
+            .count()
+            / 3;
         let mut timestamp: i64 = YEAR2010;
         let mut latitude: i64 = 0;
         let mut longitude: i64 = 0;
-        // Estimate ~3 bytes per point minimum (3 fields, 1 bytes each)
-        let mut output: Vec<(i64, f64, f64)> = Vec::with_capacity(len / 3 + 1);
+        let mut idx: usize = 0;
 
-        while idx < len {
-            if idx == 0 {
-                timestamp += decode_signed_value(data, &mut idx);
-            } else {
-                timestamp += decode_unsigned_value(data, &mut idx);
-            }
+        PyList::new(
+            py,
+            (0..count).map(|_| {
+                if idx == 0 {
+                    timestamp += decode_signed_value(data, &mut idx);
+                } else {
+                    timestamp += decode_unsigned_value(data, &mut idx);
+                }
 
-            latitude += decode_signed_value(data, &mut idx);
-            longitude += decode_signed_value(data, &mut idx);
+                latitude += decode_signed_value(data, &mut idx);
+                longitude += decode_signed_value(data, &mut idx);
 
-            output.push((timestamp, (latitude as f64) / 1e5, (longitude as f64) / 1e5));
-        }
-        Ok(output)
+                (timestamp, latitude as f64 / 1e5, longitude as f64 / 1e5)
+            }),
+        )
     }
 
     // Fast decode: returns three raw byte buffers holding contiguous
